@@ -2,8 +2,8 @@
   "model": "gpt2",
   "n_per_class": 300,
   "seed": 0,
-  "device": "cpu",
-  "runtime_sec": 283.5,
+  "device": "cuda",
+  "runtime_sec": 64.3,
   "feature_summary": {
     "n_examples": 600,
     "n_internal_features": 1561,

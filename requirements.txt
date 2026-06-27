@@ -1,5 +1,6 @@
-# Core. Torch is pinned to a CPU wheel range for portable, fast setup.
-# For GPU, install a CUDA build of torch instead (see README).
+# Core. Install torch from a CPU or CUDA wheel index depending on hardware:
+#   CPU:  uv pip install torch --index-url https://download.pytorch.org/whl/cpu
+#   CUDA: uv pip install torch --index-url https://download.pytorch.org/whl/cu128
 torch>=2.2
 transformers>=4.40    # tested on 4.40+ and 5.x
 numpy>=1.24

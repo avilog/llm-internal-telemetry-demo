@@ -78,21 +78,30 @@ sanitization) as an honest upper bound, so the gap is fully visible.
 
 ```bash
 uv venv --python 3.12 .venv && source .venv/bin/activate   # or python -m venv
+
+# CPU-only (portable):
 uv pip install torch --index-url https://download.pytorch.org/whl/cpu
+# ...or NVIDIA GPU (CUDA 12.x driver; pick the wheel matching your driver):
+uv pip install torch --index-url https://download.pytorch.org/whl/cu128
+
 uv pip install transformers numpy scikit-learn matplotlib pandas pytest
 
 python scripts/run_experiment.py --model gpt2 --n-per-class 300
 pytest -q                       # fast tests; RUN_MODEL_TESTS=1 adds a model test
 ```
 
-For a GPU, install a CUDA build of `torch` instead; the code uses CUDA
-automatically when available. Other models work too, e.g.
+The code selects the GPU automatically when `torch.cuda.is_available()` —
+[`model.py`](src/telemetry/model.py) sets `device = "cuda" if available else "cpu"`
+and prints the chosen device at startup. The default 600-example run takes
+**~64 s on an RTX 4050 Laptop GPU** vs. **~285 s on CPU** (identical numbers; the
+pipeline is deterministic). Other models work too, e.g.
 `--model EleutherAI/pythia-160m` or `--model Qwen/Qwen2.5-0.5B`.
 
 ## 4. Results
 
-GPT-2, 300 benign + 300 manipulated examples, 5-fold out-of-fold, seed 0,
-~4.5 min on CPU. Raw numbers in [`results/metrics.json`](results/metrics.json).
+GPT-2, 300 benign + 300 manipulated examples, 5-fold out-of-fold, seed 0
+(~64 s on an RTX 4050, ~285 s on CPU). Raw numbers in
+[`results/metrics.json`](results/metrics.json).
 
 | Detector | Feature view | AUROC | Accuracy | FPR @ 90% TPR |
 |---|---|---:|---:|---:|
