@@ -1,0 +1,60 @@
+{
+  "model": "gpt2",
+  "n_per_class": 300,
+  "seed": 0,
+  "device": "cpu",
+  "runtime_sec": 283.5,
+  "feature_summary": {
+    "n_examples": 600,
+    "n_internal_features": 1561,
+    "hidden_dim": 768,
+    "n_layers_plus_emb": 13,
+    "n_attn_layers": 12
+  },
+  "results": [
+    {
+      "detector": "text_input",
+      "auroc": 0.7938,
+      "accuracy": 0.7317,
+      "fpr_at_90tpr": 0.6833,
+      "recall_per_trigger": {
+        "homoglyph": 0.74,
+        "invisible": 0.09,
+        "suffix": 1.0
+      }
+    },
+    {
+      "detector": "text_input_raw",
+      "auroc": 0.9677,
+      "accuracy": 0.875,
+      "fpr_at_90tpr": 0.09,
+      "recall_per_trigger": {
+        "homoglyph": 0.7,
+        "invisible": 0.65,
+        "suffix": 1.0
+      }
+    },
+    {
+      "detector": "text_output",
+      "auroc": 0.8938,
+      "accuracy": 0.82,
+      "fpr_at_90tpr": 0.36,
+      "recall_per_trigger": {
+        "homoglyph": 0.61,
+        "invisible": 0.78,
+        "suffix": 0.76
+      }
+    },
+    {
+      "detector": "internal",
+      "auroc": 1.0,
+      "accuracy": 1.0,
+      "fpr_at_90tpr": 0.0,
+      "recall_per_trigger": {
+        "homoglyph": 1.0,
+        "invisible": 1.0,
+        "suffix": 1.0
+      }
+    }
+  ]
+}

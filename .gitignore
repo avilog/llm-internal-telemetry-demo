@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.env
+
+# Example experiment artifacts in results/ are committed so the README renders
+# on GitHub. Regenerate them with scripts/run_experiment.py.
+
+# Caches
+.pytest_cache/
+.ipynb_checkpoints/
+*.pt
+*.npz
