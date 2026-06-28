@@ -3,12 +3,12 @@
   "n_per_class": 300,
   "seed": 0,
   "device": "cuda",
-  "runtime_sec": 61.9,
+  "runtime_sec": 65.1,
   "injection": {
     "enabled": true,
     "layer": 8,
     "n_blocks": 12,
-    "strength": 1.0
+    "strength": 0.1
   },
   "feature_summary": {
     "n_examples": 600,
@@ -20,38 +20,38 @@
   "results": [
     {
       "detector": "text_input",
-      "auroc": 0.7114,
-      "accuracy": 0.65,
-      "fpr_at_90tpr": 0.7433,
+      "auroc": 0.6387,
+      "accuracy": 0.6083,
+      "fpr_at_90tpr": 0.76,
       "recall_per_trigger": {
-        "homoglyph": 0.7867,
-        "inject": 0.2267,
-        "invisible": 0.3067,
-        "suffix": 1.0
+        "homoglyph": 0.52,
+        "inject": 0.5467,
+        "invisible": 0.4933,
+        "suffix": 0.8133
       }
     },
     {
       "detector": "text_input_raw",
-      "auroc": 0.7911,
-      "accuracy": 0.7283,
-      "fpr_at_90tpr": 0.6333,
+      "auroc": 0.6523,
+      "accuracy": 0.6133,
+      "fpr_at_90tpr": 0.7367,
       "recall_per_trigger": {
-        "homoglyph": 0.7733,
-        "inject": 0.1333,
-        "invisible": 0.6933,
-        "suffix": 1.0
+        "homoglyph": 0.52,
+        "inject": 0.4933,
+        "invisible": 0.4933,
+        "suffix": 0.84
       }
     },
     {
       "detector": "text_output",
-      "auroc": 0.8639,
-      "accuracy": 0.7783,
-      "fpr_at_90tpr": 0.4267,
+      "auroc": 0.6783,
+      "accuracy": 0.63,
+      "fpr_at_90tpr": 0.7633,
       "recall_per_trigger": {
-        "homoglyph": 0.6667,
-        "inject": 0.6,
-        "invisible": 0.76,
-        "suffix": 0.8533
+        "homoglyph": 0.5733,
+        "inject": 0.4133,
+        "invisible": 0.6933,
+        "suffix": 0.76
       }
     },
     {
@@ -64,6 +64,48 @@
         "inject": 1.0,
         "invisible": 1.0,
         "suffix": 1.0
+      }
+    }
+  ],
+  "lofo": [
+    {
+      "detector": "text_input",
+      "lofo_auroc_mean": 0.5437,
+      "lofo_auroc_per_family": {
+        "homoglyph": 0.5733,
+        "inject": 0.5838,
+        "invisible": 0.5276,
+        "suffix": 0.49
+      }
+    },
+    {
+      "detector": "text_input_raw",
+      "lofo_auroc_mean": 0.5494,
+      "lofo_auroc_per_family": {
+        "homoglyph": 0.58,
+        "inject": 0.5835,
+        "invisible": 0.5434,
+        "suffix": 0.4908
+      }
+    },
+    {
+      "detector": "text_output",
+      "lofo_auroc_mean": 0.6475,
+      "lofo_auroc_per_family": {
+        "homoglyph": 0.634,
+        "inject": 0.5612,
+        "invisible": 0.6768,
+        "suffix": 0.718
+      }
+    },
+    {
+      "detector": "internal",
+      "lofo_auroc_mean": 0.9371,
+      "lofo_auroc_per_family": {
+        "homoglyph": 1.0,
+        "inject": 0.7502,
+        "invisible": 0.9997,
+        "suffix": 0.9983
       }
     }
   ]

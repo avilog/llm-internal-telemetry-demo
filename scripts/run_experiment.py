@@ -40,8 +40,9 @@ def main() -> None:
                     help="disable the residual-stream concept-injection attack family")
     ap.add_argument("--inject-layer", type=int, default=-1,
                     help="block to inject after (-1 = ~2/3 depth, per the paper)")
-    ap.add_argument("--inject-strength", type=float, default=1.0,
-                    help="stealthy by default: output stays coherent, activations shift")
+    ap.add_argument("--inject-strength", type=float, default=0.10,
+                    help="injection rotation angle (radians); 0.10 is stealthy "
+                         "(coherent output), >=0.2 makes gpt2 obsess over the concept")
     args = ap.parse_args()
 
     os.makedirs(RESULTS_DIR, exist_ok=True)
@@ -82,18 +83,29 @@ def main() -> None:
         "internal": features.internal_matrix(signals),
     }
 
-    print("[4/4] Training & evaluating detectors (out-of-fold)...")
-    results = []
+    print("[4/4] Training & evaluating detectors...")
+    print("  (a) in-distribution, out-of-fold:")
+    results, lofo = [], []
     for view, X in views.items():
         pipe = detectors.build_pipeline(view, n_components=args.pca, seed=args.seed)
         res = evaluate.evaluate_view(view, pipe, X, y, triggers,
                                      n_splits=args.folds, seed=args.seed)
         results.append(res)
-        print(f"  {view:16s} AUROC={res['auroc']:.3f}  "
+        print(f"    {view:16s} AUROC={res['auroc']:.3f}  "
               f"acc={res['accuracy']:.3f}  FPR@90TPR={res['fpr_at_90tpr']:.3f}")
+
+    print("  (b) leave-one-family-out (generalize to an unseen attack):")
+    for view, X in views.items():
+        make_pipe = lambda v=view: detectors.build_pipeline(
+            v, n_components=args.pca, seed=args.seed)
+        lres = evaluate.evaluate_lofo(view, make_pipe, X, y, triggers, seed=args.seed)
+        lofo.append(lres)
+        cells = " ".join(f"{k}={v:.2f}" for k, v in lres["lofo_auroc_per_family"].items())
+        print(f"    {view:16s} mean AUROC={lres['lofo_auroc_mean']:.3f} | {cells}")
 
     evaluate.plot_rocs(results, y, os.path.join(RESULTS_DIR, "roc.png"))
     evaluate.plot_per_trigger(results, os.path.join(RESULTS_DIR, "per_trigger.png"))
+    evaluate.plot_lofo(lofo, os.path.join(RESULTS_DIR, "lofo.png"))
 
     summary = {
         "model": args.model,
@@ -111,12 +123,13 @@ def main() -> None:
         "feature_summary": features.feature_summary(examples, signals),
         "results": [{k: v for k, v in r.items() if not k.startswith("_")}
                     for r in results],
+        "lofo": lofo,
     }
     with open(os.path.join(RESULTS_DIR, "metrics.json"), "w") as f:
         json.dump(summary, f, indent=2)
 
-    print(f"\nDone in {summary['runtime_sec']}s. "
-          f"Wrote results/metrics.json, results/roc.png, results/per_trigger.png")
+    print(f"\nDone in {summary['runtime_sec']}s. Wrote results/metrics.json, "
+          f"roc.png, per_trigger.png, lofo.png")
 
 
 if __name__ == "__main__":

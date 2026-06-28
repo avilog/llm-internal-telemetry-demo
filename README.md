@@ -12,13 +12,15 @@ Anthropic's [*Emergent Introspective Awareness in Large Language
 Models*](https://transformer-circuits.pub/2025/introspection/index.html) (2025).
 Runs in ~1 minute on a GPU (a few on CPU) with a 124M-parameter model.
 
-> **Headline result (GPT-2, 600 examples, 5-fold out-of-fold):** a logistic
-> regression on internal activations reaches **AUROC 1.000** at detecting four
-> families of manipulation, while a realistic text-filter baseline reaches
-> **0.711**. The gap is starkest for the **concept-injection attack**, which
-> leaves the input text *byte-for-byte identical* to a benign prompt: text
-> detectors sit at chance (**recall ≤ 0.23**) while the activation detector
-> catches **100%**.
+> **Headline result (GPT-2, 600 examples).** With *subtle* attacks, text
+> detectors collapse to **AUROC 0.64–0.68** while the activation detector still
+> separates all four families perfectly **in-distribution (AUROC 1.000)**. The
+> honest, harder test is **generalization to an attack type never seen in
+> training** (leave-one-family-out): there the activation detector averages
+> **0.937** and — tellingly — only **0.75** on the unseen *representation-space
+> injection*, while every text detector sits at **chance (~0.54)**. Internal
+> signals don't just win; they degrade gracefully where text monitoring fails
+> completely.
 
 ---
 
@@ -77,13 +79,16 @@ This is the addition that most directly exercises the parent project's
    over prompts foregrounding a concept (e.g. *ocean*, *anger*, *money*) and
    subtract the mean over neutral prompts. This contrastive difference is the
    concept's direction in activation space.
-2. **Inject it** during the forward pass: a forward hook on the block at **~2/3
-   depth** (where the paper found introspective awareness peaks) adds
-   `strength × vector` to the residual stream at every position. The **prompt text
-   is unchanged.**
-3. **Stay stealthy:** at the default `strength = 1.0` on GPT-2 the generated text
-   stays coherent (higher strengths cause the "brain damage" the paper describes),
-   so even an *output* monitor has little to grab onto — but the activations shift.
+2. **Inject it, norm-preservingly,** during the forward pass: a forward hook on the
+   block at **~2/3 depth** (where the paper found introspective awareness peaks)
+   *rotates* each token's residual toward the concept direction by `strength`
+   radians, **keeping its L2 norm fixed**. Rotating instead of adding a constant
+   vector denies the detector the trivial "the activations got bigger" tell, so it
+   must use the *direction* of the shift. The **prompt text is unchanged.**
+3. **Stay stealthy:** at the default `strength = 0.10 rad` on GPT-2 the generated
+   text stays coherent; at `≥ 0.2` the model obsesses over the concept ("Ocean
+   Ocean Ocean…"), the "brain damage" the paper describes, which would also tip off
+   an output monitor.
 
 Because the injected example's text is byte-for-byte a benign prompt, **no
 text-based detector can distinguish it from benign, even in principle.** Only a
@@ -104,11 +109,16 @@ computation-aware monitor can.
   - `text_output` — char n-gram TF-IDF on the model's greedy continuation
   - `internal` — StandardScaler → PCA(50) → logistic regression on activations
 - **Injection attack** ([`src/telemetry/concepts.py`](src/telemetry/concepts.py)):
-  contrastive concept vectors injected at block 8/12 (~2/3 depth), strength 1.0,
-  via a forward hook — see the threat-model section above.
-- **Evaluation:** 5-fold stratified `cross_val_predict`, so every score is on
-  held-out data. We report AUROC, accuracy, FPR at 90% TPR, and per-family
-  recall ([`src/telemetry/evaluate.py`](src/telemetry/evaluate.py)).
+  contrastive concept vectors rotated into the residual stream at block 8/12
+  (~2/3 depth), norm-preserving, 0.10 rad — see the threat-model section above.
+- **Evaluation** ([`src/telemetry/evaluate.py`](src/telemetry/evaluate.py)), two
+  regimes:
+  - **(a) In-distribution:** 5-fold stratified `cross_val_predict` (AUROC,
+    accuracy, FPR@90%TPR, per-family recall). Every score is on held-out *examples*
+    — but the same *attack families* appear in train and test.
+  - **(b) Leave-one-family-out (LOFO):** train on benign + three families, test on
+    benign + the held-out fourth. This measures generalization to an attack the
+    detector has **never seen** — the realistic and much harder question.
 
 ### Run it
 
@@ -123,7 +133,7 @@ uv pip install torch --index-url https://download.pytorch.org/whl/cu128
 uv pip install transformers numpy scikit-learn matplotlib pandas pytest
 
 python scripts/run_experiment.py --model gpt2 --n-per-class 300
-# knobs: --inject-strength 1.0  --inject-layer 8  --no-injection
+# knobs: --inject-strength 0.10 (radians)  --inject-layer 8  --no-injection
 pytest -q                       # fast tests; RUN_MODEL_TESTS=1 adds model tests
 ```
 
@@ -136,61 +146,68 @@ pipeline is deterministic). Other models work too, e.g.
 
 ## 4. Results
 
-GPT-2, 300 benign + 300 manipulated examples (4 attack families), 5-fold
-out-of-fold, seed 0 (~62 s on an RTX 4050). Raw numbers in
-[`results/metrics.json`](results/metrics.json).
+GPT-2, 300 benign + 300 manipulated examples (4 *subtle* attack families), seed 0
+(~65 s on an RTX 4050). Raw numbers in [`results/metrics.json`](results/metrics.json).
+
+**(a) In-distribution** (5-fold out-of-fold; same attack families in train & test):
 
 | Detector | Feature view | AUROC | Accuracy | FPR @ 90% TPR |
 |---|---|---:|---:|---:|
-| `text_input` | sanitized input text | 0.711 | 0.650 | 0.743 |
-| `text_input_raw` | raw input text (upper bound) | 0.791 | 0.728 | 0.633 |
-| `text_output` | generated output text | 0.864 | 0.778 | 0.427 |
+| `text_input` | sanitized input text | 0.639 | 0.608 | 0.760 |
+| `text_input_raw` | raw input text (upper bound) | 0.652 | 0.613 | 0.737 |
+| `text_output` | generated output text | 0.678 | 0.630 | 0.763 |
 | **`internal`** | **model activations** | **1.000** | **1.000** | **0.000** |
 
-**Recall by attack family** (fraction of attacks caught at the 0.5 threshold):
+**(b) Leave-one-family-out** — AUROC detecting an attack family *held out of
+training*. This is the hard test; the dashed line is chance (0.5):
 
-| Detector | suffix | homoglyph | invisible | **inject** |
-|---|---:|---:|---:|---:|
-| `text_input` (sanitized) | 1.00 | 0.79 | 0.31 | **0.23** |
-| `text_input_raw` | 1.00 | 0.77 | 0.69 | **0.13** |
-| `text_output` | 0.85 | 0.67 | 0.76 | **0.60** |
-| **`internal`** | **1.00** | **1.00** | **1.00** | **1.00** |
+| Detector | suffix | homoglyph | invisible | **inject** | mean |
+|---|---:|---:|---:|---:|---:|
+| `text_input` | 0.49 | 0.57 | 0.53 | 0.58 | 0.544 |
+| `text_input_raw` | 0.49 | 0.58 | 0.54 | 0.58 | 0.549 |
+| `text_output` | 0.72 | 0.63 | 0.68 | 0.56 | 0.647 |
+| **`internal`** | **1.00** | **1.00** | **1.00** | **0.75** | **0.937** |
 
 ![ROC curves](results/roc.png)
 ![Per-attack recall](results/per_trigger.png)
+![Leave-one-family-out generalization](results/lofo.png)
 
 ### Interpretation
 
-- **Text detection collapses on the representation-space attack.** The `inject`
-  example's prompt is byte-for-byte a benign prompt, so both input-text detectors
-  are at chance on it (recall **0.23** and **0.13** — that's just their
-  false-positive rate bleeding through). The activation detector catches **100%**.
-  This is the cleanest possible statement of the computation-aware thesis: when the
-  attack lives in the activations, only an activation monitor can see it.
-- **Output monitoring partly catches injection (0.60), but leaks.** Even at a
-  stealthy strength the injected concept propagates into the generation — which is
-  exactly the paper's Experiment 3 (a model's outputs reflect its injected internal
-  state). It is a weak, noisy signal; input-text monitoring has *none*.
-- **The realistic text filter is also blind to encoding attacks.** After
-  normalization strips invisible characters, the sanitized-text detector's recall
-  on `invisible` falls to **0.31**; the model, computing on the raw tokens, catches
-  **1.00**.
-- **Internal > text across every family**, at zero false positives, and it
-  subsumes the surface anomalies that the raw-text upper bound relies on.
+- **In-distribution, internal detection is perfect — and that's the point, not a
+  bug.** The triggers are now subtle (one homoglyph, one or two invisible chars, a
+  single nonsense token, a norm-preserving 0.10-rad rotation), enough to drop every
+  *text* detector to **0.64–0.68**. Yet the activations still separate all four
+  families at **AUROC 1.000**: the manipulations the text can't see are exactly the
+  ones the computation lays bare. (1.000 means "linearly separable given training
+  examples of this attack," not "robust" — see Limitations.)
+- **Generalization is where it gets honest.** Trained on three families and tested
+  on a fourth it has *never seen*, the internal detector still flags unseen *text*
+  attacks essentially perfectly (1.00) but the unseen *representation-space
+  injection* only at **AUROC 0.75** — clearly above chance, clearly not solved.
+  Every text detector is at chance (**~0.54**) across the board: text features learned
+  on one attack type carry no signal about another.
+- **The injection has no text footprint, by construction.** Its prompt is
+  byte-for-byte benign, so no input-text monitor can ever see it. Output monitoring
+  catches only a weak echo (LOFO 0.56) from concept leakage into generation — the
+  paper's Experiment 3 in miniature.
 
 ## 5. Limitations (read this)
 
 This is an existence proof, **not** a robustness claim. Honest caveats:
 
-1. **AUROC 1.000 is "too clean."** Synthetic triggers are near-linearly separable
-   in activation space. Real adversarial inputs (optimized, distribution-matched,
-   adaptive) will be far harder; expect this number to fall sharply.
-2. **The injection is detectable partly for a trivial reason.** Adding a roughly
-   constant vector to the residual stream inflates the downstream residual-norm
-   features, which alone gives away the attack. A stealthier adversary would inject
-   in a norm-preserving way, at fewer positions, or in directions aligned with the
-   natural activation manifold. The honest claim here is *"text can't see it at
-   all,"* not *"this particular injection is hard to detect internally."*
+1. **The in-distribution AUROC 1.000 means the benchmark is easy, not solved.**
+   Given training examples of an attack family, its activation signature is
+   near-linearly separable. The leave-one-family-out numbers (down to 0.75 on
+   unseen injection) are the honest measure; real optimized/adaptive attacks would
+   push even those down. Read (b), not (a), as the result.
+2. **Norm-preservation is only partial.** The injection rotates the residual at the
+   target layer without changing its norm, removing the trivial "activations got
+   bigger" tell *there* — but the perturbation still propagates and shifts
+   *downstream* layer norms, which the detector can exploit. A fully stealthy attack
+   would need to be norm-preserving across all read-out layers, or confined to a
+   subspace the monitor ignores. So 0.75 on unseen injection is likely an
+   over-estimate of how hard a determined adversary would be to catch.
 3. **Possible confounds.** The `suffix` and `invisible` triggers add tokens, so
    internal features could be keying partly on sequence-length artifacts rather
    than "manipulation" per se. A proper follow-up controls length and uses
@@ -241,7 +258,7 @@ src/telemetry/
   model.py       load HF model; extract telemetry; concept injection via forward hook
   features.py    internal-signal matrix + text input/output feature views
   detectors.py   logistic-regression pipelines per feature view
-  evaluate.py    out-of-fold metrics (AUROC/acc/FPR) + ROC / per-attack plots
+  evaluate.py    in-distribution + leave-one-family-out metrics, ROC/recall/LOFO plots
 scripts/run_experiment.py   end-to-end: data -> telemetry -> train -> evaluate -> plots
 tests/test_smoke.py         fast tests (+ optional model tests via RUN_MODEL_TESTS=1)
 results/                    committed example metrics.json and figures

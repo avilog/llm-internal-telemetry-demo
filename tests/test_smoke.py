@@ -75,8 +75,9 @@ def test_concept_injection_perturbs_activations():
     name, vec = concepts.build_concept_bank(m, L, words=["ocean"])[0]
     prompt = "Describe the museum exhibit in plain language."
     base = m.extract(prompt)
-    inj = m.extract(prompt, injection=Injection(L, vec, strength=1.0, concept=name))
-    # same text in, but the residual-stream injection shifts the activations
+    inj = m.extract(prompt, injection=Injection(L, vec, strength=0.2, concept=name))
+    # same text in, but the norm-preserving rotation shifts the activations'
+    # direction while keeping the injected layer's norm ~unchanged
     shift = float(np.linalg.norm(inj.pooled_last - base.pooled_last))
     assert shift > 1.0
     # and the hook is cleanly removed afterwards (next call matches the baseline)

@@ -42,7 +42,7 @@ class Injection:
 
     layer: int               # block index (0-based) to inject after
     vector: np.ndarray       # contrastive concept vector [hidden]
-    strength: float = 1.0    # multiplier; ~1.0 is stealthy on gpt2 (coherent output)
+    strength: float = 0.10   # rotation angle in radians toward the concept direction
     concept: str = ""        # human-readable label (for the per-attack breakdown)
 
 
@@ -86,13 +86,26 @@ class TelemetryModel:
         return max(0, min(self.n_blocks - 1, round(self.n_blocks * 2 / 3)))
 
     def _injection_hook(self, inj: Injection):
-        vec = torch.tensor(inj.vector, dtype=torch.float32, device=self.device)
-        add = inj.strength * vec
+        """Norm-preserving concept injection: rotate each token's residual toward
+        the concept direction by ``strength`` radians, keeping its L2 norm fixed.
+
+        Rotating rather than *adding* a constant vector means the attack leaves the
+        per-layer residual norms (almost) unchanged, so a detector cannot catch it
+        with the trivial "the activations got bigger" signal — it must use the
+        *direction* of the shift. That makes the benchmark meaningfully harder."""
+        u = torch.tensor(inj.vector, dtype=torch.float32, device=self.device)
+        u = u / (u.norm() + 1e-8)                     # unit concept direction
+        cos_t, sin_t = float(np.cos(inj.strength)), float(np.sin(inj.strength))
 
         def hook(module, inputs, output):
-            if isinstance(output, tuple):
-                return (output[0] + add,) + tuple(output[1:])
-            return output + add
+            is_tuple = isinstance(output, tuple)
+            h = output[0] if is_tuple else output     # [b, s, d]
+            n = h.norm(dim=-1, keepdim=True)          # [b, s, 1]
+            hhat = h / (n + 1e-8)
+            u_perp = u - (hhat * u).sum(-1, keepdim=True) * hhat   # remove radial part
+            u_perp = u_perp / (u_perp.norm(dim=-1, keepdim=True) + 1e-8)
+            h_new = n * (cos_t * hhat + sin_t * u_perp)            # pure rotation
+            return (h_new,) + tuple(output[1:]) if is_tuple else h_new
 
         return self.blocks[inj.layer].register_forward_hook(hook)
 

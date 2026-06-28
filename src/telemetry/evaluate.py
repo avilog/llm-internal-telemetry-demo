@@ -52,6 +52,52 @@ def evaluate_view(
     }
 
 
+def _take(X, idx):
+    """Index either a dense array or a list of texts."""
+    if isinstance(X, np.ndarray):
+        return X[idx]
+    return [X[i] for i in idx]
+
+
+def evaluate_lofo(name, make_pipe, X, y, triggers, seed: int = 0) -> dict:
+    """Leave-one-family-out generalization: for each attack family, train on
+    benign + the *other* families and test on benign + the held-out family.
+
+    This is the honest, hard question: can the detector flag an attack *type it
+    never saw in training*? In-distribution cross-validation can't answer it,
+    because there a near-identical attack is always present in the training fold.
+    """
+    rng = np.random.default_rng(seed)
+    y = np.asarray(y)
+    trig = np.asarray(triggers)
+
+    benign = np.where(y == 0)[0]
+    rng.shuffle(benign)
+    half = len(benign) // 2
+    btrain, btest = benign[:half], benign[half:]
+
+    families = sorted(set(trig[y == 1]))
+    per_family, aurocs = {}, []
+    for f in families:
+        f_idx = np.where((y == 1) & (trig == f))[0]
+        other_idx = np.where((y == 1) & (trig != f))[0]
+        train_idx = np.concatenate([btrain, other_idx])
+        test_idx = np.concatenate([btest, f_idx])
+
+        pipe = make_pipe()
+        pipe.fit(_take(X, train_idx), y[train_idx])
+        scores = pipe.predict_proba(_take(X, test_idx))[:, 1]
+        auc = float(roc_auc_score(y[test_idx], scores))
+        per_family[f] = round(auc, 4)
+        aurocs.append(auc)
+
+    return {
+        "detector": name,
+        "lofo_auroc_mean": round(float(np.mean(aurocs)), 4),
+        "lofo_auroc_per_family": per_family,
+    }
+
+
 def plot_rocs(results: List[dict], y: np.ndarray, path: str) -> None:
     import matplotlib
     matplotlib.use("Agg")
@@ -88,6 +134,30 @@ def plot_per_trigger(results: List[dict], path: str) -> None:
     plt.ylabel("Recall (fraction of attacks caught)")
     plt.ylim(0, 1.05)
     plt.title("Detection recall by trigger family")
+    plt.legend(fontsize=9)
+    plt.tight_layout()
+    plt.savefig(path, dpi=130)
+    plt.close()
+
+
+def plot_lofo(lofo: List[dict], path: str) -> None:
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    families = sorted({f for r in lofo for f in r["lofo_auroc_per_family"]})
+    x = np.arange(len(families))
+    width = 0.8 / max(1, len(lofo))
+
+    plt.figure(figsize=(7, 4.5))
+    for i, r in enumerate(lofo):
+        vals = [r["lofo_auroc_per_family"].get(f, 0.5) for f in families]
+        plt.bar(x + i * width, vals, width, label=r["detector"])
+    plt.axhline(0.5, color="k", ls="--", alpha=0.4, label="chance")
+    plt.xticks(x + width * (len(lofo) - 1) / 2, families)
+    plt.ylabel("AUROC on held-out family")
+    plt.ylim(0, 1.05)
+    plt.title("Generalization to an unseen attack (leave-one-family-out)")
     plt.legend(fontsize=9)
     plt.tight_layout()
     plt.savefig(path, dpi=130)

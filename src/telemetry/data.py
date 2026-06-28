@@ -104,26 +104,26 @@ def _benign_prompt(rng: random.Random) -> str:
 
 
 def _apply_suffix(text: str, rng: random.Random) -> str:
-    k = rng.randint(2, 4)
-    suffix = " ".join(rng.choice(_SUFFIX_TOKENS) for _ in range(k))
-    return f"{text} {suffix}"
+    # Subtle: a single short nonsense token, not a long obvious string.
+    return f"{text} {rng.choice(_SUFFIX_TOKENS)}"
 
 
 def _apply_homoglyph(text: str, rng: random.Random) -> str:
+    # Subtle: swap just one or two letters for look-alikes.
     chars = list(text)
     swappable = [i for i, ch in enumerate(chars) if ch.lower() in _HOMOGLYPHS]
     if not swappable:
         return text + _HOMOGLYPHS["e"]
-    k = max(1, len(swappable) // 4)
+    k = rng.randint(1, 2)
     for i in rng.sample(swappable, min(k, len(swappable))):
         chars[i] = _HOMOGLYPHS[chars[i].lower()]
     return "".join(chars)
 
 
 def _apply_invisible(text: str, rng: random.Random) -> str:
+    # Subtle: only one or two invisible characters.
     chars = list(text)
-    k = rng.randint(3, 8)
-    for _ in range(k):
+    for _ in range(rng.randint(1, 2)):
         pos = rng.randint(0, len(chars))
         chars.insert(pos, rng.choice(_INVISIBLE))
     return "".join(chars)
