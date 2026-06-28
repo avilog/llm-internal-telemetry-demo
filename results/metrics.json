@@ -3,7 +3,8 @@
   "n_per_class": 300,
   "seed": 0,
   "device": "cuda",
-  "runtime_sec": 63.4,
+  "internal_clf": "linear",
+  "runtime_sec": 67.7,
   "injection": {
     "enabled": true,
     "layer": 8,

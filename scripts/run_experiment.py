@@ -36,6 +36,8 @@ def main() -> None:
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--pca", type=int, default=50)
     ap.add_argument("--folds", type=int, default=5)
+    ap.add_argument("--clf", choices=["linear", "gbdt"], default="linear",
+                    help="classifier for the internal detector (text stays linear)")
     ap.add_argument("--no-injection", action="store_true",
                     help="disable the residual-stream concept-injection attack family")
     ap.add_argument("--inject-layer", type=int, default=-1,
@@ -95,7 +97,8 @@ def main() -> None:
     print("  (a) in-distribution, out-of-fold:")
     results, lofo = [], []
     for view, X in views.items():
-        pipe = detectors.build_pipeline(view, n_components=args.pca, seed=args.seed)
+        pipe = detectors.build_pipeline(view, n_components=args.pca,
+                                        seed=args.seed, clf=args.clf)
         res = evaluate.evaluate_view(view, pipe, X, y, triggers,
                                      n_splits=args.folds, seed=args.seed)
         results.append(res)
@@ -105,7 +108,7 @@ def main() -> None:
     print("  (b) leave-one-family-out (generalize to an unseen attack):")
     for view, X in views.items():
         make_pipe = lambda v=view: detectors.build_pipeline(
-            v, n_components=args.pca, seed=args.seed)
+            v, n_components=args.pca, seed=args.seed, clf=args.clf)
         lres = evaluate.evaluate_lofo(view, make_pipe, X, y, triggers, seed=args.seed)
         lofo.append(lres)
         cells = " ".join(f"{k}={v:.2f}" for k, v in lres["lofo_auroc_per_family"].items())
@@ -120,6 +123,7 @@ def main() -> None:
         "n_per_class": args.n_per_class,
         "seed": args.seed,
         "device": model.device,
+        "internal_clf": args.clf,
         "runtime_sec": round(time.time() - t0, 1),
         "injection": {
             "enabled": use_injection,

@@ -136,7 +136,7 @@ uv pip install torch --index-url https://download.pytorch.org/whl/cu128
 uv pip install transformers numpy scikit-learn matplotlib pandas pytest
 
 python scripts/run_experiment.py --model gpt2 --n-per-class 300
-# knobs: --inject-strength 0.10 (radians)  --inject-layer 8  --no-injection
+# knobs: --inject-strength 0.10  --inject-mode {rotate,manifold}  --clf {linear,gbdt}
 pytest -q                       # fast tests; RUN_MODEL_TESTS=1 adds model tests
 ```
 
@@ -232,6 +232,38 @@ telemetry catches *naive* representation-space attacks but is **evaded by an
 adaptive one**. Closing that gap — covariance-aware detectors, per-layer probes,
 adversarial training against manifold-aligned injections — is exactly the research
 the parent project is about.
+
+### Linear vs. nonlinear detectors
+
+Why a *linear* probe at all? Because a clean linear boundary means the manipulation
+is **linearly decodable** from the activations — a strong, interpretable claim
+about what the model represents (Alain & Bengio 2016; the linear-representation
+literature). A nonlinear detector trades that interpretation for raw power. We ship
+both (`--clf linear` / `--clf gbdt`, gradient-boosted trees — LightGBM if
+installed, else sklearn's histogram GBDT). Detecting the unseen `inject` family
+(LOFO AUROC, n=250):
+
+| scenario | linear probe | GBDT (LightGBM) |
+|---|---:|---:|
+| in-distribution | 1.000 | 0.999 |
+| rotate @ 0.10 | 0.741 | 0.795 |
+| rotate @ 0.20 | 0.884 | 0.914 |
+| **manifold @ 0.10** | 0.595 | **0.678** |
+| **manifold @ 0.20** | 0.533 *(chance)* | **0.683** |
+
+- **In-distribution, nonlinearity buys nothing** — the linear probe already
+  saturates at 1.000.
+- **Against the adaptive `manifold` attack, GBDT helps materially** (+0.10–0.15).
+  The reason is mechanical: the manifold attack hides by inflating a feature's
+  *standardized* magnitude, but trees split on **raw thresholds and never
+  standardize**, so the disguise partly fails against them.
+- **But it is a patch, not a fix:** 0.68 is still far from reliable, and you forfeit
+  the linear-decodability story. The principled takeaway is to keep the linear probe
+  as the *interpretability* instrument and add a nonlinear (or covariance-aware)
+  model as a *detection* instrument — they answer different questions.
+
+Reproduce: `python scripts/run_experiment.py --clf gbdt --inject-mode manifold
+--inject-strength 0.2`.
 
 ## 5. Limitations (read this)
 
