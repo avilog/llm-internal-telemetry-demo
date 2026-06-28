@@ -23,8 +23,8 @@ import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
-from telemetry import data, features, detectors, evaluate  # noqa: E402
-from telemetry.model import TelemetryModel  # noqa: E402
+from telemetry import data, features, detectors, evaluate, concepts  # noqa: E402
+from telemetry.model import TelemetryModel, Injection  # noqa: E402
 
 RESULTS_DIR = os.path.join(os.path.dirname(__file__), "..", "results")
 
@@ -36,20 +36,42 @@ def main() -> None:
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--pca", type=int, default=50)
     ap.add_argument("--folds", type=int, default=5)
+    ap.add_argument("--no-injection", action="store_true",
+                    help="disable the residual-stream concept-injection attack family")
+    ap.add_argument("--inject-layer", type=int, default=-1,
+                    help="block to inject after (-1 = ~2/3 depth, per the paper)")
+    ap.add_argument("--inject-strength", type=float, default=1.0,
+                    help="stealthy by default: output stays coherent, activations shift")
     args = ap.parse_args()
 
     os.makedirs(RESULTS_DIR, exist_ok=True)
     t0 = time.time()
+    use_injection = not args.no_injection
 
     print(f"[1/4] Generating dataset ({args.n_per_class} per class)...")
-    examples = data.make_dataset(n_per_class=args.n_per_class, seed=args.seed)
+    examples = data.make_dataset(n_per_class=args.n_per_class,
+                                 include_injection=use_injection, seed=args.seed)
     y = np.array([e.label for e in examples])
     triggers = [e.trigger for e in examples]
 
     print(f"[2/4] Loading model '{args.model}' and extracting telemetry...")
     model = TelemetryModel(args.model)
     print(f"      device={model.device}")
-    signals = model.extract_many([e.text for e in examples])
+
+    injections = [None] * len(examples)
+    if use_injection:
+        layer = args.inject_layer if args.inject_layer >= 0 else model.two_thirds_layer()
+        print(f"      building concept bank for injection at block {layer}"
+              f"/{model.n_blocks} (strength {args.inject_strength})...")
+        bank = concepts.build_concept_bank(model, layer)
+        rng = np.random.default_rng(args.seed)
+        for i, e in enumerate(examples):
+            if e.inject:
+                name, vec = bank[rng.integers(len(bank))]
+                injections[i] = Injection(layer=layer, vector=vec,
+                                          strength=args.inject_strength, concept=name)
+
+    signals = model.extract_many([e.text for e in examples], injections=injections)
     print("      feature summary:", features.feature_summary(examples, signals))
 
     print("[3/4] Building feature views...")
@@ -79,6 +101,13 @@ def main() -> None:
         "seed": args.seed,
         "device": model.device,
         "runtime_sec": round(time.time() - t0, 1),
+        "injection": {
+            "enabled": use_injection,
+            "layer": (args.inject_layer if args.inject_layer >= 0
+                      else model.two_thirds_layer()) if use_injection else None,
+            "n_blocks": model.n_blocks,
+            "strength": args.inject_strength if use_injection else None,
+        },
         "feature_summary": features.feature_summary(examples, signals),
         "results": [{k: v for k, v in r.items() if not k.startswith("_")}
                     for r in results],

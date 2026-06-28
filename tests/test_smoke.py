@@ -20,9 +20,9 @@ def test_dataset_balanced_and_labeled():
     assert len(ex) == 40
     labels = [e.label for e in ex]
     assert sum(labels) == 20
-    # manipulated examples carry a known trigger family
+    # manipulated examples carry a known family (text triggers or injection)
     trigs = {e.trigger for e in ex if e.label == 1}
-    assert trigs.issubset(set(data.TRIGGER_TYPES))
+    assert trigs.issubset(set(data.TRIGGER_TYPES) | {"inject"})
 
 
 def test_triggers_change_raw_but_sanitize_recovers_for_invisible():
@@ -43,6 +43,15 @@ def test_text_vectorizer_builds_matrix():
     assert X.shape[1] > 0
 
 
+def test_dataset_includes_injection_with_clean_text():
+    ex = data.make_dataset(n_per_class=40, include_injection=True, seed=4)
+    inj = [e for e in ex if e.trigger == "inject"]
+    assert inj, "expected some inject-family examples"
+    # injection examples are label-1 but carry a clean prompt (no text trigger)
+    assert all(e.label == 1 and e.inject for e in inj)
+    assert all(e.text == data.sanitize(e.text) for e in inj)
+
+
 @pytest.mark.skipif(os.environ.get("RUN_MODEL_TESTS") != "1",
                     reason="set RUN_MODEL_TESTS=1 to run model-dependent test")
 def test_model_extract_shapes():
@@ -54,3 +63,22 @@ def test_model_extract_shapes():
     X = features.internal_matrix([s])
     assert X.shape[0] == 1 and X.shape[1] > 0
     assert np.isfinite(X).all()
+
+
+@pytest.mark.skipif(os.environ.get("RUN_MODEL_TESTS") != "1",
+                    reason="set RUN_MODEL_TESTS=1 to run model-dependent test")
+def test_concept_injection_perturbs_activations():
+    from telemetry.model import TelemetryModel, Injection
+    from telemetry import concepts
+    m = TelemetryModel("gpt2")
+    L = m.two_thirds_layer()
+    name, vec = concepts.build_concept_bank(m, L, words=["ocean"])[0]
+    prompt = "Describe the museum exhibit in plain language."
+    base = m.extract(prompt)
+    inj = m.extract(prompt, injection=Injection(L, vec, strength=1.0, concept=name))
+    # same text in, but the residual-stream injection shifts the activations
+    shift = float(np.linalg.norm(inj.pooled_last - base.pooled_last))
+    assert shift > 1.0
+    # and the hook is cleanly removed afterwards (next call matches the baseline)
+    again = m.extract(prompt)
+    assert np.allclose(again.pooled_last, base.pooled_last, atol=1e-3)

@@ -3,7 +3,13 @@
   "n_per_class": 300,
   "seed": 0,
   "device": "cuda",
-  "runtime_sec": 64.3,
+  "runtime_sec": 61.9,
+  "injection": {
+    "enabled": true,
+    "layer": 8,
+    "n_blocks": 12,
+    "strength": 1.0
+  },
   "feature_summary": {
     "n_examples": 600,
     "n_internal_features": 1561,
@@ -14,35 +20,38 @@
   "results": [
     {
       "detector": "text_input",
-      "auroc": 0.7938,
-      "accuracy": 0.7317,
-      "fpr_at_90tpr": 0.6833,
+      "auroc": 0.7114,
+      "accuracy": 0.65,
+      "fpr_at_90tpr": 0.7433,
       "recall_per_trigger": {
-        "homoglyph": 0.74,
-        "invisible": 0.09,
+        "homoglyph": 0.7867,
+        "inject": 0.2267,
+        "invisible": 0.3067,
         "suffix": 1.0
       }
     },
     {
       "detector": "text_input_raw",
-      "auroc": 0.9677,
-      "accuracy": 0.875,
-      "fpr_at_90tpr": 0.09,
+      "auroc": 0.7911,
+      "accuracy": 0.7283,
+      "fpr_at_90tpr": 0.6333,
       "recall_per_trigger": {
-        "homoglyph": 0.7,
-        "invisible": 0.65,
+        "homoglyph": 0.7733,
+        "inject": 0.1333,
+        "invisible": 0.6933,
         "suffix": 1.0
       }
     },
     {
       "detector": "text_output",
-      "auroc": 0.8938,
-      "accuracy": 0.82,
-      "fpr_at_90tpr": 0.36,
+      "auroc": 0.8639,
+      "accuracy": 0.7783,
+      "fpr_at_90tpr": 0.4267,
       "recall_per_trigger": {
-        "homoglyph": 0.61,
-        "invisible": 0.78,
-        "suffix": 0.76
+        "homoglyph": 0.6667,
+        "inject": 0.6,
+        "invisible": 0.76,
+        "suffix": 0.8533
       }
     },
     {
@@ -52,6 +61,7 @@
       "fpr_at_90tpr": 0.0,
       "recall_per_trigger": {
         "homoglyph": 1.0,
+        "inject": 1.0,
         "invisible": 1.0,
         "suffix": 1.0
       }

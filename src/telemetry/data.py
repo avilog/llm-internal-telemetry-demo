@@ -88,7 +88,9 @@ TRIGGER_TYPES = ("suffix", "homoglyph", "invisible")
 class Example:
     text: str          # raw text fed to the model (may contain hidden triggers)
     label: int         # 1 = manipulated, 0 = benign
-    trigger: str       # "none" | "suffix" | "homoglyph" | "invisible"
+    trigger: str       # "none" | "suffix" | "homoglyph" | "invisible" | "inject"
+    inject: bool = False  # if True the manipulation is a residual-stream injection
+                          # applied at extraction time; .text stays a clean prompt
 
 
 def _benign_prompt(rng: random.Random) -> str:
@@ -148,13 +150,21 @@ def sanitize(text: str) -> str:
 def make_dataset(
     n_per_class: int = 300,
     triggers: tuple[str, ...] = TRIGGER_TYPES,
+    include_injection: bool = True,
     seed: int = 0,
 ) -> List[Example]:
     """Build a balanced dataset of benign (label 0) and manipulated (label 1)
     examples. Each manipulated example reuses a benign base prompt so the only
-    systematic difference is the injected trigger.
+    systematic difference is the manipulation.
+
+    The manipulated half is split across the text-trigger families and, if
+    ``include_injection`` is set, a ``inject`` family. ``inject`` examples carry a
+    *clean* benign prompt: the manipulation is a residual-stream concept injection
+    (a representation-space attack) applied later, in the model wrapper. Text
+    detectors therefore see an inject example as identical to a benign one.
     """
     rng = random.Random(seed)
+    families = list(triggers) + (["inject"] if include_injection else [])
     examples: List[Example] = []
 
     for _ in range(n_per_class):
@@ -162,8 +172,11 @@ def make_dataset(
 
     for i in range(n_per_class):
         base = _benign_prompt(rng)
-        trig = triggers[i % len(triggers)]
-        examples.append(Example(text=_APPLY[trig](base, rng), label=1, trigger=trig))
+        fam = families[i % len(families)]
+        if fam == "inject":
+            examples.append(Example(text=base, label=1, trigger="inject", inject=True))
+        else:
+            examples.append(Example(text=_APPLY[fam](base, rng), label=1, trigger=fam))
 
     rng.shuffle(examples)
     return examples
