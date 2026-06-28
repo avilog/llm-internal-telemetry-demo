@@ -14,3 +14,6 @@ venv/
 .ipynb_checkpoints/
 *.pt
 *.npz
+
+# Local-only: third-party papers, never publish
+literature/
