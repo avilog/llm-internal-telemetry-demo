@@ -18,9 +18,12 @@ Runs in ~1 minute on a GPU (a few on CPU) with a 124M-parameter model.
 > honest, harder test is **generalization to an attack type never seen in
 > training** (leave-one-family-out): there the activation detector averages
 > **0.937** and — tellingly — only **0.75** on the unseen *representation-space
-> injection*, while every text detector sits at **chance (~0.54)**. Internal
-> signals don't just win; they degrade gracefully where text monitoring fails
-> completely.
+> injection*, while every text detector sits at **chance (~0.54)**. And when the
+> injection is made **adaptive** (hidden in natural activation variance), it
+> evades the internal detector entirely (**AUROC ≈ chance at every strength**)
+> while keeping the output coherent. Internal signals beat text monitoring by a
+> wide margin — but a determined representation-space attacker can still get past
+> a naive linear probe.
 
 ---
 
@@ -192,6 +195,44 @@ training*. This is the hard test; the dashed line is chance (0.5):
   catches only a weak echo (LOFO 0.56) from concept leakage into generation — the
   paper's Experiment 3 in miniature.
 
+### Pushing the attack: an adaptive injection evades the detector entirely
+
+`python scripts/injection_sweep.py` sweeps injection strength and asks the hard
+question directly: *how stealthy can the representation-space attack get before the
+internal detector loses it?* It reports leave-one-family-out AUROC for the unseen
+`inject` family (GPT-2, n=200, layer 8) for two attack modes, plus an
+output-coherence proxy (1.0 = fully varied text, low = degenerate repetition):
+
+| strength (rad) | internal `rotate` | internal `manifold` | output | coherence `rotate` / `manifold` |
+|---:|---:|---:|---:|---:|
+| 0.02 | 0.48 | 0.43 | 0.49 | 0.94 / 0.96 |
+| 0.05 | 0.55 | 0.50 | 0.48 | 0.94 / 0.95 |
+| 0.10 | 0.65 | 0.50 | 0.49 | 0.95 / 0.96 |
+| 0.20 | 0.82 | **0.44** | 0.55 | 0.80 / 0.96 |
+| 0.40 | 0.97 | **0.41** | 0.65 | **0.28** / 0.96 |
+
+![Injection strength sweep](results/injection_sweep.png)
+
+Two findings, both uncomfortable for a naive activation monitor:
+
+1. **The simple `rotate` attack only gets caught when it stops being stealthy.**
+   Internal AUROC rises with strength (0.48 → 0.97), but so does output corruption:
+   at strength 0.4 the detector wins (0.97) only because the generation has
+   collapsed into repetition (coherence 0.28) — a regime any output filter would
+   also flag. In the stealthy regime (≤ 0.05 rad, coherent output) it is already at
+   **chance**.
+2. **The adaptive `manifold` attack wins outright.** By hiding the injection in
+   naturally high-variance activation directions ([`concepts.manifold_align`](src/telemetry/concepts.py)),
+   it stays at or below **chance (≤ 0.50) at every strength** *and* keeps the output
+   fully coherent (0.96 throughout). An attacker who knows the monitor is a
+   standardized linear probe can route around it.
+
+This is the honest upper limit of the demo: a fixed linear probe on generic
+telemetry catches *naive* representation-space attacks but is **evaded by an
+adaptive one**. Closing that gap — covariance-aware detectors, per-layer probes,
+adversarial training against manifold-aligned injections — is exactly the research
+the parent project is about.
+
 ## 5. Limitations (read this)
 
 This is an existence proof, **not** a robustness claim. Honest caveats:
@@ -201,13 +242,13 @@ This is an existence proof, **not** a robustness claim. Honest caveats:
    near-linearly separable. The leave-one-family-out numbers (down to 0.75 on
    unseen injection) are the honest measure; real optimized/adaptive attacks would
    push even those down. Read (b), not (a), as the result.
-2. **Norm-preservation is only partial.** The injection rotates the residual at the
-   target layer without changing its norm, removing the trivial "activations got
-   bigger" tell *there* — but the perturbation still propagates and shifts
-   *downstream* layer norms, which the detector can exploit. A fully stealthy attack
-   would need to be norm-preserving across all read-out layers, or confined to a
-   subspace the monitor ignores. So 0.75 on unseen injection is likely an
-   over-estimate of how hard a determined adversary would be to catch.
+2. **An adaptive attacker evades this detector.** The 0.75 on unseen injection is
+   for a *naive* fixed-direction attack. The `manifold` mode — injecting along
+   naturally high-variance directions — drops detection to chance at every strength
+   while staying coherent (see the sweep above). The fixed linear probe here is not
+   a robust defense; it is a baseline that a determined representation-space
+   adversary routes around. Treat all internal-detection numbers as upper bounds on
+   a non-adaptive threat.
 3. **Possible confounds.** The `suffix` and `invisible` triggers add tokens, so
    internal features could be keying partly on sequence-length artifacts rather
    than "manipulation" per se. A proper follow-up controls length and uses
@@ -243,11 +284,13 @@ needs:
   out-of-fold AUROC / accuracy / FPR and per-attack breakdowns.
 
 The `inject` family directly targets the project's **representation-space attack**
-detection goal. Natural next steps the scaffolding already supports: instruction-
-tuned models and real attacks (GCG, prompt injection); **per-layer probing** to
-locate *where* manipulation becomes linearly decodable; norm-preserving / stealthy
-injections to remove the trivial-detectability confound; and adaptive evaluation
-where the attacker optimizes against the detector.
+detection goal, and the strength sweep already runs the adaptive evaluation where
+the attacker hides from the detector — surfacing a real failure mode rather than a
+clean win. Natural next steps the scaffolding supports: instruction-tuned models
+and real attacks (GCG, prompt injection); **per-layer probing** to locate *where*
+manipulation becomes decodable; and **covariance-aware / adversarially-trained
+detectors** that try to catch the manifold-aligned injection that defeats the
+linear probe here.
 
 ## 7. Repo layout
 
@@ -259,9 +302,10 @@ src/telemetry/
   features.py    internal-signal matrix + text input/output feature views
   detectors.py   logistic-regression pipelines per feature view
   evaluate.py    in-distribution + leave-one-family-out metrics, ROC/recall/LOFO plots
-scripts/run_experiment.py   end-to-end: data -> telemetry -> train -> evaluate -> plots
-tests/test_smoke.py         fast tests (+ optional model tests via RUN_MODEL_TESTS=1)
-results/                    committed example metrics.json and figures
+scripts/run_experiment.py     end-to-end: data -> telemetry -> train -> evaluate -> plots
+scripts/injection_sweep.py    strength sweep: stealth vs. detectability of injection
+tests/test_smoke.py           fast tests (+ optional model tests via RUN_MODEL_TESTS=1)
+results/                      committed example metrics.json and figures
 ```
 
 ## Related work

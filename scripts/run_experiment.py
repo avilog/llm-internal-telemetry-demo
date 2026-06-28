@@ -43,6 +43,9 @@ def main() -> None:
     ap.add_argument("--inject-strength", type=float, default=0.10,
                     help="injection rotation angle (radians); 0.10 is stealthy "
                          "(coherent output), >=0.2 makes gpt2 obsess over the concept")
+    ap.add_argument("--inject-mode", choices=["rotate", "manifold"], default="rotate",
+                    help="rotate=fixed concept direction; manifold=adaptive, "
+                         "hidden in naturally high-variance directions")
     args = ap.parse_args()
 
     os.makedirs(RESULTS_DIR, exist_ok=True)
@@ -65,6 +68,11 @@ def main() -> None:
         print(f"      building concept bank for injection at block {layer}"
               f"/{model.n_blocks} (strength {args.inject_strength})...")
         bank = concepts.build_concept_bank(model, layer)
+        if args.inject_mode == "manifold":
+            benign_texts = [e.text for e in examples if e.label == 0][:64]
+            std = model.residual_std(benign_texts, layer)
+            bank = [(n, concepts.manifold_align(v, std)) for n, v in bank]
+            print(f"      manifold-aligned injection (adaptive, hidden in variance)")
         rng = np.random.default_rng(args.seed)
         for i, e in enumerate(examples):
             if e.inject:
@@ -119,6 +127,7 @@ def main() -> None:
                       else model.two_thirds_layer()) if use_injection else None,
             "n_blocks": model.n_blocks,
             "strength": args.inject_strength if use_injection else None,
+            "mode": args.inject_mode if use_injection else None,
         },
         "feature_summary": features.feature_summary(examples, signals),
         "results": [{k: v for k, v in r.items() if not k.startswith("_")}

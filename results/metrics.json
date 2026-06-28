@@ -3,12 +3,13 @@
   "n_per_class": 300,
   "seed": 0,
   "device": "cuda",
-  "runtime_sec": 65.1,
+  "runtime_sec": 63.4,
   "injection": {
     "enabled": true,
     "layer": 8,
     "n_blocks": 12,
-    "strength": 0.1
+    "strength": 0.1,
+    "mode": "rotate"
   },
   "feature_summary": {
     "n_examples": 600,

@@ -128,6 +128,19 @@ class TelemetryModel:
         v = mean_resid(concept_prompts) - mean_resid(neutral_prompts)
         return v.cpu().numpy().astype(np.float32)
 
+    @torch.no_grad()
+    def residual_std(self, prompts: Sequence[str], layer: int) -> np.ndarray:
+        """Per-dimension std of the (mean-token) residual at ``layer`` over benign
+        prompts. An adaptive attacker uses this to hide an injection in directions
+        that already vary a lot naturally — where the detector's StandardScaler
+        shrinks it."""
+        rows = []
+        for p in prompts:
+            enc = self.tokenizer(p, return_tensors="pt", truncation=True,
+                                 max_length=64).to(self.device)
+            rows.append(self.model(**enc).hidden_states[layer + 1][0].mean(dim=0))
+        return torch.stack(rows).std(dim=0).cpu().numpy().astype(np.float32)
+
     @staticmethod
     def _attention_entropy(attentions: tuple[torch.Tensor, ...]) -> np.ndarray:
         """Mean Shannon entropy of attention distributions, per layer.

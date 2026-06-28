@@ -44,3 +44,14 @@ def build_concept_bank(model, layer: int,
         vec = model.concept_vector(concept_prompts(w), _NEUTRAL_PROMPTS, layer)
         bank.append((w, vec))
     return bank
+
+
+def manifold_align(vec, std, eps: float = 1e-6):
+    """Reweight a concept direction toward naturally high-variance dimensions.
+
+    Multiplying by the benign per-dimension std tilts the injection into the part
+    of activation space that already varies a lot, so the perturbed activations
+    look statistically ordinary and the detector's per-feature standardization
+    damps the signal. This is the adaptive ("manifold-aligned") attack."""
+    import numpy as np
+    return (np.asarray(vec) * (np.asarray(std) + eps)).astype("float32")
